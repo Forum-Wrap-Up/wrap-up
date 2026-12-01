@@ -26,8 +26,8 @@ public static class UserAuthenticationServiceCollectionExtensions
                 options.Cookie.SecurePolicy = isDevelopment
                     ? CookieSecurePolicy.SameAsRequest
                     : CookieSecurePolicy.Always;
-                options.LoginPath = "/Account/Login";
-                options.AccessDeniedPath = "/Account/Login";
+                options.LoginPath = "/accedi";
+                options.AccessDeniedPath = "/accedi";
                 options.ExpireTimeSpan = TimeSpan.FromDays(15);
                 options.SlidingExpiration = false;
                 options.EventsType = typeof(UserSessionEvents);

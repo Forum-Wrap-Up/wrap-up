@@ -47,8 +47,12 @@
     }
     else
     {
-        <p>Profilo con MID <strong>@Model.Mid</strong> verificato. Ora scegli una password per questo sito, diversa da quella del forum.</p>
+        <p>Profilo verificato. Ora scegli una password per questo sito, diversa da quella del forum.</p>
         <form class="login-form" asp-controller="Registration" asp-action="Complete" method="post">
+            <div class="form-field">
+                <label for="registration-username">MID</label>
+                <input id="registration-username" name="username" type="text" value="@Model.Mid" autocomplete="username" readonly />
+            </div>
             <div class="form-field">
                 <label asp-for="Password" for="registration-password">Password</label>
                 <input asp-for="Password" id="registration-password" autocomplete="new-password" minlength="12" required aria-describedby="registration-password-hint registration-password-error" />

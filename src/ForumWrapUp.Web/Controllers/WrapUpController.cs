@@ -20,6 +20,9 @@ public sealed class WrapUpController : Controller
 
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
+        if (Request.Path != "/riepilogo-annuale")
+            return RedirectToRoutePermanent("wrap-up-it");
+
         string? identifier = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(identifier, out int mid))
             return Unauthorized();

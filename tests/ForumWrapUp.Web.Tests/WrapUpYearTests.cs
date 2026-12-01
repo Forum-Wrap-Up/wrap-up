@@ -25,7 +25,7 @@ public sealed class WrapUpYearTests
         using HttpClient client = application.CreateSessionClient();
         await SignInAsync(client, "123");
 
-        using HttpResponseMessage response = await client.GetAsync("/WrapUp");
+        using HttpResponseMessage response = await client.GetAsync("/riepilogo-annuale");
         string html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -49,7 +49,7 @@ public sealed class WrapUpYearTests
         using HttpClient client = application.CreateSessionClient();
         await SignInAsync(client, "123");
 
-        string html = await client.GetStringAsync("/WrapUp");
+        string html = await client.GetStringAsync("/riepilogo-annuale");
 
         Assert.Contains("Non ci sono ancora anni disponibili.", html);
         Assert.DoesNotContain("data-year=", html);
@@ -145,7 +145,7 @@ public sealed class WrapUpYearTests
 
     private static async Task SignInAsync(HttpClient client, string mid)
     {
-        using HttpResponseMessage page = await client.GetAsync("/Account/Login");
+        using HttpResponseMessage page = await client.GetAsync("/accedi");
         string html = await page.Content.ReadAsStringAsync();
         Match match = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
         Assert.True(match.Success);
@@ -158,7 +158,7 @@ public sealed class WrapUpYearTests
             ["ReturnUrl"] = "/"
         };
         using FormUrlEncodedContent content = new(fields);
-        using HttpResponseMessage response = await client.PostAsync("/Account/Login", content);
+        using HttpResponseMessage response = await client.PostAsync("/accedi", content);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }

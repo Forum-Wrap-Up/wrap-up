@@ -78,6 +78,31 @@ public sealed class Program
             app.MapControllers();
 
         app.MapControllerRoute(
+            name: "home",
+            pattern: "",
+            defaults: new { controller = "Home", action = "Index" });
+
+        app.MapControllerRoute(
+            name: "privacy",
+            pattern: "informativa-privacy",
+            defaults: new { controller = "Home", action = "Privacy" });
+
+        app.MapControllerRoute(
+            name: "login",
+            pattern: "accedi/{action=Login}",
+            defaults: new { controller = "Account" });
+
+        app.MapControllerRoute(
+            name: "registration-it",
+            pattern: "registrati/{action=Index}",
+            defaults: new { controller = "Registration" });
+
+        app.MapControllerRoute(
+            name: "wrap-up-it",
+            pattern: "riepilogo-annuale",
+            defaults: new { controller = "WrapUp", action = "Index" });
+
+        app.MapControllerRoute(
             name: "registration",
             pattern: "Account/Register/{action=Index}",
             defaults: new { controller = "Registration" });

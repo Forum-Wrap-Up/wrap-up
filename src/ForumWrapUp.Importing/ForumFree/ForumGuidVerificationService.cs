@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using FluentResults;
 
@@ -11,6 +12,11 @@ public sealed class ForumGuidVerificationService : IForumGuidVerificationService
     private static readonly Regex HtmlTagsRegex = new(@"<[^>]+>", RegexOptions.Compiled);
 
     private readonly HttpClient _httpClient;
+
+    static ForumGuidVerificationService()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
 
     public ForumGuidVerificationService(HttpClient httpClient)
     {

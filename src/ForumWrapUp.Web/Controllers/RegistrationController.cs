@@ -33,6 +33,9 @@ public sealed class RegistrationController : Controller
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
+        if (Request.Path != "/registrati")
+            return RedirectToRoutePermanent("registration-it");
+
         if (User.Identity?.IsAuthenticated == true)
             return RedirectToAction("Index", "WrapUp");
 
@@ -88,10 +91,11 @@ public sealed class RegistrationController : Controller
             Secure = !_environment.IsDevelopment() || Request.IsHttps,
             SameSite = SameSiteMode.Strict,
             IsEssential = true,
-            Path = "/Account/Register",
+            Path = "/registrati",
             Expires = new DateTimeOffset(attempt.ExpiresAtUtc, TimeSpan.Zero)
         };
         Response.Cookies.Append(CookieName, attempt.Id.ToString("D"), cookieOptions);
+
         return RedirectToAction(nameof(Index));
     }
 
@@ -102,6 +106,7 @@ public sealed class RegistrationController : Controller
         RegistrationAttempt? attempt = await CurrentAttemptAsync(cancellationToken);
         if (attempt is null)
             return Expired();
+
         using RateLimitLease lease = _limiter.Acquire(HttpContext);
         if (!lease.IsAcquired)
             return RateLimited(ToModel(attempt));
@@ -112,6 +117,7 @@ public sealed class RegistrationController : Controller
 
         if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.Expired))
             return Expired();
+
         if (result.HasError<ApplicationError>(error => error.Code is ApplicationErrorCode.VerificationFailed or ApplicationErrorCode.ProfileNotFound))
             ModelState.AddModelError(string.Empty, "Non abbiamo trovato il codice nei contatti. Controlla di aver salvato il profilo e riprova.");
         else
@@ -127,6 +133,7 @@ public sealed class RegistrationController : Controller
         RegistrationAttempt? attempt = await CurrentAttemptAsync(cancellationToken);
         if (attempt is null)
             return Expired();
+
         using RateLimitLease lease = _limiter.Acquire(HttpContext);
         if (!lease.IsAcquired)
             return RateLimited(ToModel(attempt));
@@ -212,6 +219,6 @@ public sealed class RegistrationController : Controller
 
     private void ClearCookie()
     {
-        Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/Account/Register" });
+        Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/registrati" });
     }
 }

@@ -8,11 +8,17 @@ public class HomeController : Controller
 {
     public IActionResult Index()
     {
+        if (Request.Path != "/")
+            return RedirectPermanent("/");
+
         return View();
     }
 
     public IActionResult Privacy()
     {
+        if (Request.Path != "/informativa-privacy")
+            return RedirectToRoutePermanent("privacy");
+
         return View();
     }
 

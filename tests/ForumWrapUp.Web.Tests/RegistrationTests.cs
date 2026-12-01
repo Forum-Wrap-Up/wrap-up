@@ -19,6 +19,19 @@ namespace ForumWrapUp.Web.Tests;
 public sealed class RegistrationTests
 {
     [Fact]
+    public async Task LegacyRegistrationUrlPermanentlyRedirectsToItalianRoute()
+    {
+        await using var application = new LoginWebApplicationFactory();
+        await using WebApplicationFactory<Program> configured = Configure(application, new TestForumGuidVerifier());
+        using HttpClient client = Client(configured);
+
+        using HttpResponseMessage response = await client.GetAsync("/Account/Register");
+
+        Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
+        Assert.Equal("/registrati", response.Headers.Location!.ToString());
+    }
+
+    [Fact]
     public async Task RegistrationResumesAndCreatesAnAccountOnlyAfterVerification()
     {
         await using var application = new LoginWebApplicationFactory();
@@ -26,45 +39,49 @@ public sealed class RegistrationTests
         await using WebApplicationFactory<Program> configured = Configure(application, verifier);
         using HttpClient client = Client(configured);
 
-        string start = await client.GetStringAsync("/Account/Register");
+        string start = await client.GetStringAsync("/registrati");
         Assert.Contains("Passaggio 1 di 3", start);
-        using HttpResponseMessage started = await PostAsync(client, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
+        using HttpResponseMessage started = await PostAsync(client, "/registrati/Start", start, new() { ["Mid"] = "123" });
         Assert.Equal(HttpStatusCode.Redirect, started.StatusCode);
         string cookie = Assert.Single(started.Headers.GetValues("Set-Cookie"), value => value.StartsWith("NillWrapUp.Registration="));
         Assert.Contains("httponly", cookie);
         Assert.Contains("secure", cookie);
         Assert.Contains("samesite=strict", cookie);
 
-        string pending = await client.GetStringAsync("/Account/Register");
+        string pending = await client.GetStringAsync("/registrati");
         Assert.Contains("Passaggio 2 di 3", pending);
         Assert.Contains("MID <strong>123</strong>", pending);
         AssertLocalExpiry(pending);
-        using HttpResponseMessage premature = await PostAsync(client, "/Account/Register/Complete", pending, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "a long enough password" });
+        using HttpResponseMessage premature = await PostAsync(client, "/registrati/Complete", pending, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "a long enough password" });
         Assert.Equal(HttpStatusCode.Redirect, premature.StatusCode);
 
-        using HttpResponseMessage failed = await PostAsync(client, "/Account/Register/Verify", pending, new());
+        using HttpResponseMessage failed = await PostAsync(client, "/registrati/Verify", pending, new());
         Assert.Contains("Non abbiamo trovato il codice", WebUtility.HtmlDecode(await failed.Content.ReadAsStringAsync()));
         Assert.Equal(123, verifier.Mid);
         Assert.NotEqual(Guid.Empty, verifier.Code);
 
         verifier.Result = true;
-        using HttpResponseMessage verified = await PostAsync(client, "/Account/Register/Verify", pending, new());
+        using HttpResponseMessage verified = await PostAsync(client, "/registrati/Verify", pending, new());
         Assert.Equal(HttpStatusCode.Redirect, verified.StatusCode);
-        string passwordPage = await client.GetStringAsync("/Account/Register");
+        string passwordPage = await client.GetStringAsync("/registrati");
         Assert.Contains("Passaggio 3 di 3", passwordPage);
         Assert.Contains("verificato", passwordPage);
+        Assert.Contains("<input id=\"registration-username\" name=\"username\" type=\"text\" value=\"123\" autocomplete=\"username\" readonly", passwordPage);
+        Assert.Contains("id=\"registration-password\" autocomplete=\"new-password\"", passwordPage);
+        Assert.Contains("id=\"registration-confirm\" autocomplete=\"new-password\"", passwordPage);
         AssertLocalExpiry(passwordPage);
 
-        using HttpResponseMessage mismatch = await PostAsync(client, "/Account/Register/Complete", passwordPage, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "different password" });
+        using HttpResponseMessage mismatch = await PostAsync(client, "/registrati/Complete", passwordPage, new() { ["username"] = "999", ["Password"] = "a long enough password", ["ConfirmPassword"] = "different password" });
         string mismatchHtml = WebUtility.HtmlDecode(await mismatch.Content.ReadAsStringAsync());
         Assert.Contains("Le password non coincidono", mismatchHtml);
+        Assert.Contains("id=\"registration-username\" name=\"username\" type=\"text\" value=\"123\"", mismatchHtml);
         Assert.DoesNotContain("a long enough password", mismatchHtml);
 
         const string password = "a long enough password";
-        using HttpResponseMessage completed = await PostAsync(client, "/Account/Register/Complete", passwordPage, new() { ["Password"] = password, ["ConfirmPassword"] = password });
+        using HttpResponseMessage completed = await PostAsync(client, "/registrati/Complete", passwordPage, new() { ["username"] = "999", ["Password"] = password, ["ConfirmPassword"] = password });
         Assert.Equal(HttpStatusCode.Redirect, completed.StatusCode);
-        Assert.Equal("/WrapUp", completed.Headers.Location!.ToString());
-        using HttpResponseMessage wrapUp = await client.GetAsync("/WrapUp");
+        Assert.Equal("/riepilogo-annuale", completed.Headers.Location!.ToString());
+        using HttpResponseMessage wrapUp = await client.GetAsync("/riepilogo-annuale");
         Assert.Equal(HttpStatusCode.OK, wrapUp.StatusCode);
 
         using IServiceScope scope = configured.Services.CreateScope();
@@ -82,11 +99,11 @@ public sealed class RegistrationTests
         var verifier = new TestForumGuidVerifier { Result = true };
         await using WebApplicationFactory<Program> configured = Configure(application, verifier);
         using HttpClient client = Client(configured);
-        string start = await client.GetStringAsync("/Account/Register");
-        using HttpResponseMessage started = await PostAsync(client, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
-        string pending = await client.GetStringAsync("/Account/Register");
-        using HttpResponseMessage verified = await PostAsync(client, "/Account/Register/Verify", pending, new());
-        string passwordPage = await client.GetStringAsync("/Account/Register");
+        string start = await client.GetStringAsync("/registrati");
+        using HttpResponseMessage started = await PostAsync(client, "/registrati/Start", start, new() { ["Mid"] = "123" });
+        string pending = await client.GetStringAsync("/registrati");
+        using HttpResponseMessage verified = await PostAsync(client, "/registrati/Verify", pending, new());
+        string passwordPage = await client.GetStringAsync("/registrati");
 
         using (IServiceScope scope = configured.Services.CreateScope())
         {
@@ -96,7 +113,7 @@ public sealed class RegistrationTests
             await database.SaveChangesAsync();
         }
 
-        using HttpResponseMessage completed = await PostAsync(client, "/Account/Register/Complete", passwordPage, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "a long enough password" });
+        using HttpResponseMessage completed = await PostAsync(client, "/registrati/Complete", passwordPage, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "a long enough password" });
         Assert.Contains("scaduta", WebUtility.HtmlDecode(await completed.Content.ReadAsStringAsync()));
         using IServiceScope verificationScope = configured.Services.CreateScope();
         ForumWrapUpDbContext verificationDatabase = verificationScope.ServiceProvider.GetRequiredService<ForumWrapUpDbContext>();
@@ -110,13 +127,13 @@ public sealed class RegistrationTests
         var verifier = new TestForumGuidVerifier { Fail = true };
         await using WebApplicationFactory<Program> configured = Configure(application, verifier);
         using HttpClient client = Client(configured);
-        string start = await client.GetStringAsync("/Account/Register");
-        using HttpResponseMessage started = await PostAsync(client, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
-        string pending = await client.GetStringAsync("/Account/Register");
-        using HttpResponseMessage failed = await PostAsync(client, "/Account/Register/Verify", pending, new());
+        string start = await client.GetStringAsync("/registrati");
+        using HttpResponseMessage started = await PostAsync(client, "/registrati/Start", start, new() { ["Mid"] = "123" });
+        string pending = await client.GetStringAsync("/registrati");
+        using HttpResponseMessage failed = await PostAsync(client, "/registrati/Verify", pending, new());
         Assert.Contains("Non riusciamo a verificare", WebUtility.HtmlDecode(await failed.Content.ReadAsStringAsync()));
         using HttpClient otherBrowser = Client(configured);
-        Assert.Contains("Passaggio 1 di 3", await otherBrowser.GetStringAsync("/Account/Register"));
+        Assert.Contains("Passaggio 1 di 3", await otherBrowser.GetStringAsync("/registrati"));
 
         using IServiceScope scope = configured.Services.CreateScope();
         ForumWrapUpDbContext database = scope.ServiceProvider.GetRequiredService<ForumWrapUpDbContext>();
@@ -130,18 +147,18 @@ public sealed class RegistrationTests
         var verifier = new TestForumGuidVerifier { Result = true };
         await using WebApplicationFactory<Program> configured = Configure(application, verifier);
         using HttpClient first = Client(configured);
-        string start = await first.GetStringAsync("/Account/Register");
-        using HttpResponseMessage started = await PostAsync(first, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
-        string pending = await first.GetStringAsync("/Account/Register");
-        using HttpResponseMessage verified = await PostAsync(first, "/Account/Register/Verify", pending, new());
-        string passwordPage = await first.GetStringAsync("/Account/Register");
+        string start = await first.GetStringAsync("/registrati");
+        using HttpResponseMessage started = await PostAsync(first, "/registrati/Start", start, new() { ["Mid"] = "123" });
+        string pending = await first.GetStringAsync("/registrati");
+        using HttpResponseMessage verified = await PostAsync(first, "/registrati/Verify", pending, new());
+        string passwordPage = await first.GetStringAsync("/registrati");
 
         using HttpClient second = Client(configured);
-        string otherStart = await second.GetStringAsync("/Account/Register");
-        using HttpResponseMessage restarted = await PostAsync(second, "/Account/Register/Start", otherStart, new() { ["Mid"] = "123" });
-        using HttpResponseMessage oldCompletion = await PostAsync(first, "/Account/Register/Complete", passwordPage, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "a long enough password" });
+        string otherStart = await second.GetStringAsync("/registrati");
+        using HttpResponseMessage restarted = await PostAsync(second, "/registrati/Start", otherStart, new() { ["Mid"] = "123" });
+        using HttpResponseMessage oldCompletion = await PostAsync(first, "/registrati/Complete", passwordPage, new() { ["Password"] = "a long enough password", ["ConfirmPassword"] = "a long enough password" });
         Assert.Contains("non è disponibile", WebUtility.HtmlDecode(await oldCompletion.Content.ReadAsStringAsync()));
-        Assert.Contains("Passaggio 2 di 3", await second.GetStringAsync("/Account/Register"));
+        Assert.Contains("Passaggio 2 di 3", await second.GetStringAsync("/registrati"));
 
         using IServiceScope scope = configured.Services.CreateScope();
         ForumWrapUpDbContext database = scope.ServiceProvider.GetRequiredService<ForumWrapUpDbContext>();
@@ -158,8 +175,8 @@ public sealed class RegistrationTests
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Registration:Retention"] = "02:00:00" })));
         using HttpClient client = Client(configured);
-        string start = await client.GetStringAsync("/Account/Register");
-        using HttpResponseMessage started = await PostAsync(client, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
+        string start = await client.GetStringAsync("/registrati");
+        using HttpResponseMessage started = await PostAsync(client, "/registrati/Start", start, new() { ["Mid"] = "123" });
         Assert.Equal(HttpStatusCode.Redirect, started.StatusCode);
 
         using IServiceScope scope = configured.Services.CreateScope();
@@ -178,9 +195,9 @@ public sealed class RegistrationTests
         };
         await using WebApplicationFactory<Program> configured = Configure(application, new TestForumGuidVerifier(), profileApi);
         using HttpClient client = Client(configured);
-        string start = await client.GetStringAsync("/Account/Register");
+        string start = await client.GetStringAsync("/registrati");
 
-        using HttpResponseMessage response = await PostAsync(client, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
+        using HttpResponseMessage response = await PostAsync(client, "/registrati/Start", start, new() { ["Mid"] = "123" });
         string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Non abbiamo trovato un profilo con questo MID", html);
@@ -220,9 +237,9 @@ public sealed class RegistrationTests
                     .ConfigurePrimaryHttpMessageHandler(() => forum.GetTestServer().CreateHandler()));
         });
         using HttpClient client = Client(configured);
-        string start = await client.GetStringAsync("/Account/Register");
+        string start = await client.GetStringAsync("/registrati");
 
-        using HttpResponseMessage response = await PostAsync(client, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
+        using HttpResponseMessage response = await PostAsync(client, "/registrati/Start", start, new() { ["Mid"] = "123" });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Non abbiamo trovato un profilo", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync()));
         Assert.Contains("mid=123", query);
@@ -241,10 +258,10 @@ public sealed class RegistrationTests
         var profileApi = new TestForumProfileApiClient();
         await using WebApplicationFactory<Program> configured = Configure(application, new TestForumGuidVerifier(), profileApi);
         using HttpClient first = Client(configured);
-        string start = await first.GetStringAsync("/Account/Register");
-        using HttpResponseMessage started = await PostAsync(first, "/Account/Register/Start", start, new() { ["Mid"] = "123" });
+        string start = await first.GetStringAsync("/registrati");
+        using HttpResponseMessage started = await PostAsync(first, "/registrati/Start", start, new() { ["Mid"] = "123" });
         Assert.Equal(HttpStatusCode.Redirect, started.StatusCode);
-        string original = await first.GetStringAsync("/Account/Register");
+        string original = await first.GetStringAsync("/registrati");
         Match originalCode = Regex.Match(original, "<textarea[^>]*id=\"verification-code\"[^>]*>([^<]+)</textarea>");
         Assert.True(originalCode.Success);
 
@@ -256,13 +273,13 @@ public sealed class RegistrationTests
         };
         profileApi.ReturnWrongMid = failure == "mismatch";
         using HttpClient second = Client(configured);
-        string otherStart = await second.GetStringAsync("/Account/Register");
-        using HttpResponseMessage response = await PostAsync(second, "/Account/Register/Start", otherStart, new() { ["Mid"] = "123" });
+        string otherStart = await second.GetStringAsync("/registrati");
+        using HttpResponseMessage response = await PostAsync(second, "/registrati/Start", otherStart, new() { ["Mid"] = "123" });
         string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Contains("Non riusciamo a controllare il MID", html);
         Assert.DoesNotContain("Non abbiamo trovato un profilo", html);
-        string resumed = await first.GetStringAsync("/Account/Register");
+        string resumed = await first.GetStringAsync("/registrati");
         Assert.Contains(originalCode.Groups[1].Value, resumed);
 
         using IServiceScope scope = configured.Services.CreateScope();

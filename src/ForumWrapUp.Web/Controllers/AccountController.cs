@@ -33,6 +33,9 @@ public sealed class AccountController : Controller
     [AllowAnonymous]
     public IActionResult Login(string? returnUrl = null)
     {
+        if (Request.Path != "/accedi")
+            return RedirectToRoutePermanent("login", new { returnUrl });
+
         string destination = Url.IsLocalUrl(returnUrl) ? returnUrl! : "/";
 
         if (User.Identity?.IsAuthenticated == true)

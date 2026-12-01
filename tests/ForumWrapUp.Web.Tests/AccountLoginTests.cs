@@ -13,11 +13,11 @@ public sealed class AccountLoginTests
 {
     [Theory]
     [InlineData("/", null, 20000)]
-    [InlineData("/Account/Login", null, 20000)]
+    [InlineData("/accedi", null, 20000)]
     [InlineData("/", "00:02:00", 120000)]
-    [InlineData("/Account/Login", "00:02:00", 120000)]
+    [InlineData("/accedi", "00:02:00", 120000)]
     [InlineData("/", "00:00:01.250", 1250)]
-    [InlineData("/Account/Login", "00:00:01.250", 1250)]
+    [InlineData("/accedi", "00:00:01.250", 1250)]
     public async Task LoginFormUsesConfiguredOrDefaultTimeout(string path, string? configuredTimeout, int expectedTimeout)
     {
         await using var application = new LoginWebApplicationFactory();
@@ -37,6 +37,25 @@ public sealed class AccountLoginTests
         string html = await client.GetStringAsync(path);
 
         Assert.Contains($"data-login-timeout-ms=\"{expectedTimeout}\"", html);
+    }
+
+    [Fact]
+    public async Task LegacyPageUrlsPermanentlyRedirectToItalianRoutes()
+    {
+        await using var application = new LoginWebApplicationFactory();
+        using HttpClient client = application.CreateSessionClient();
+
+        using HttpResponseMessage login = await client.GetAsync("/Account/Login");
+        Assert.Equal(HttpStatusCode.MovedPermanently, login.StatusCode);
+        Assert.Equal("/accedi", login.Headers.Location!.ToString());
+
+        using HttpResponseMessage privacy = await client.GetAsync("/Home/Privacy");
+        Assert.Equal(HttpStatusCode.MovedPermanently, privacy.StatusCode);
+        Assert.Equal("/informativa-privacy", privacy.Headers.Location!.ToString());
+
+        using HttpResponseMessage home = await client.GetAsync("/Home/Index");
+        Assert.Equal(HttpStatusCode.MovedPermanently, home.StatusCode);
+        Assert.Equal("/", home.Headers.Location!.ToString());
     }
 
     [Theory]
@@ -92,8 +111,12 @@ public sealed class AccountLoginTests
         Assert.DoesNotContain(">Registrati</a>", home);
         Assert.Contains("no-store", login.Headers.CacheControl!.ToString());
 
-        using HttpResponseMessage wrapUp = await client.GetAsync("/WrapUp");
+        using HttpResponseMessage wrapUp = await client.GetAsync("/riepilogo-annuale");
         Assert.Equal(HttpStatusCode.OK, wrapUp.StatusCode);
+
+        using HttpResponseMessage legacyWrapUp = await client.GetAsync("/WrapUp");
+        Assert.Equal(HttpStatusCode.MovedPermanently, legacyWrapUp.StatusCode);
+        Assert.Equal("/riepilogo-annuale", legacyWrapUp.Headers.Location!.ToString());
 
         using HttpResponseMessage admin = await client.GetAsync("/api/admin/users");
         Assert.Equal(HttpStatusCode.Unauthorized, admin.StatusCode);
@@ -109,9 +132,9 @@ public sealed class AccountLoginTests
         using HttpResponseMessage logout = await client.PostAsync("/Account/Logout", content);
         Assert.Equal(HttpStatusCode.Redirect, logout.StatusCode);
 
-        using HttpResponseMessage protectedPage = await client.GetAsync("/WrapUp");
+        using HttpResponseMessage protectedPage = await client.GetAsync("/riepilogo-annuale");
         Assert.Equal(HttpStatusCode.Redirect, protectedPage.StatusCode);
-        Assert.StartsWith("https://localhost/Account/Login", protectedPage.Headers.Location!.ToString());
+        Assert.StartsWith("https://localhost/accedi", protectedPage.Headers.Location!.ToString());
 
         string signedOutHome = await client.GetStringAsync("/");
         string decodedHome = WebUtility.HtmlDecode(signedOutHome);
@@ -175,7 +198,7 @@ public sealed class AccountLoginTests
     [Theory]
     [InlineData("https://example.invalid", "/")]
     [InlineData("//example.invalid", "/")]
-    [InlineData("/WrapUp", "/WrapUp")]
+    [InlineData("/riepilogo-annuale", "/riepilogo-annuale")]
     public async Task LoginOnlyRedirectsToLocalDestinations(string returnUrl, string expected)
     {
         await using var application = new LoginWebApplicationFactory();
@@ -214,9 +237,9 @@ public sealed class AccountLoginTests
         account!.IsActive = false;
         await database.SaveChangesAsync();
 
-        using HttpResponseMessage response = await client.GetAsync("/WrapUp");
+        using HttpResponseMessage response = await client.GetAsync("/riepilogo-annuale");
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Contains("/Account/Login", response.Headers.Location!.ToString());
+        Assert.Contains("/accedi", response.Headers.Location!.ToString());
     }
 
     [Fact]
@@ -224,7 +247,7 @@ public sealed class AccountLoginTests
     {
         await using var application = new LoginWebApplicationFactory();
         using HttpClient client = application.CreateSessionClient();
-        using HttpResponseMessage page = await client.GetAsync("/Account/Login");
+        using HttpResponseMessage page = await client.GetAsync("/accedi");
         string html = await page.Content.ReadAsStringAsync();
         string token = ExtractToken(html);
 
@@ -245,7 +268,7 @@ public sealed class AccountLoginTests
     }
 
     [Theory]
-    [InlineData("/Account/Login")]
+    [InlineData("/accedi")]
     [InlineData("/Account/Logout")]
     public async Task AuthenticationPostsRequireAntiforgery(string path)
     {
@@ -262,9 +285,9 @@ public sealed class AccountLoginTests
     {
         await using var application = new LoginWebApplicationFactory();
         using HttpClient client = application.CreateSessionClient();
-        using HttpResponseMessage response = await client.GetAsync("/WrapUp");
+        using HttpResponseMessage response = await client.GetAsync("/riepilogo-annuale");
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Contains("ReturnUrl=%2FWrapUp", response.Headers.Location!.ToString());
+        Assert.Contains("ReturnUrl=%2Friepilogo-annuale", response.Headers.Location!.ToString());
     }
 
     private static async Task<HttpResponseMessage> LoginAsync(
@@ -274,7 +297,7 @@ public sealed class AccountLoginTests
         bool dialog = false,
         string returnUrl = "/")
     {
-        using HttpResponseMessage page = await client.GetAsync("/Account/Login");
+        using HttpResponseMessage page = await client.GetAsync("/accedi");
         string html = await page.Content.ReadAsStringAsync();
         string token = ExtractToken(html);
         using HttpRequestMessage request = CreateLoginRequest(token, mid, password, dialog, returnUrl);
@@ -291,7 +314,7 @@ public sealed class AccountLoginTests
             ["ReturnUrl"] = returnUrl
         };
         var content = new FormUrlEncodedContent(fields);
-        var request = new HttpRequestMessage(HttpMethod.Post, "/Account/Login") { Content = content };
+        var request = new HttpRequestMessage(HttpMethod.Post, "/accedi") { Content = content };
 
         if (dialog)
             request.Headers.Add("X-Login-Dialog", "true");

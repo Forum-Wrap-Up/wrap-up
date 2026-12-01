@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using FluentResults;
 using ForumWrapUp.Importing.ForumFree;
 using Microsoft.AspNetCore.Builder;
@@ -12,6 +15,36 @@ namespace ForumWrapUp.Web.Tests;
 
 public sealed class ForumGuidVerificationServiceTests
 {
+    [Theory]
+    [InlineData("Windows-1252")]
+    [InlineData("\"Windows-1252\"")]
+    public async Task VerifyAsync_WhenProfileUsesWindows1252_ReturnsTrue(string charset)
+    {
+        string guidText = "e1b45d6c-7b45-4d11-aa52-b0a1cf2d6845";
+        string html = $"<dl class=\"profile-contacts\"><dt>Contatto: caff\u00e8</dt><dd>{guidText}</dd></dl>";
+        byte[] body = Encoding.Latin1.GetBytes(html);
+        using var handler = new TestHttpMessageHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(body)
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("text/html")
+            {
+                CharSet = charset
+            };
+            return Task.FromResult(response);
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://forum.invalid/") };
+        var service = new ForumGuidVerificationService(client);
+        Guid guid = Guid.Parse(guidText);
+
+        Result<bool> isVerified = await service.VerifyAsync(7831486, guid);
+
+        Assert.True(isVerified.IsSuccess);
+        Assert.True(isVerified.Value);
+    }
+
     [Fact]
     public async Task VerifyAsync_WhenGuidIsInProfileContacts_ReturnsTrueAndRequestsContactTab()
     {
