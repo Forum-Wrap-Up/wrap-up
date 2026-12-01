@@ -1,5 +1,7 @@
+using FluentResults;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities;
+using ForumWrapUp.Web.Errors;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,20 +12,25 @@ public sealed class UserSignInService
     private readonly LoginPasswordVerifier _passwordVerifier;
     private readonly IPasswordHasher<UserAccount> _passwordHasher;
     private readonly ForumWrapUpDbContext? _dbContext;
+    private readonly ILogger<UserSignInService> _logger;
 
-    public UserSignInService(LoginPasswordVerifier passwordVerifier, IPasswordHasher<UserAccount> passwordHasher, ForumWrapUpDbContext? dbContext = null)
+    public UserSignInService(LoginPasswordVerifier passwordVerifier, IPasswordHasher<UserAccount> passwordHasher, ILogger<UserSignInService> logger, ForumWrapUpDbContext? dbContext = null)
     {
         _passwordVerifier = passwordVerifier;
         _passwordHasher = passwordHasher;
         _dbContext = dbContext;
+        _logger = logger;
     }
 
-    public bool IsAvailable => _dbContext is not null;
+    public Task<Result<UserAccount>> AuthenticateAsync(int mid, string password, CancellationToken cancellationToken)
+    {
+        return PersistenceResult.ExecuteAsync(() => AuthenticateCoreAsync(mid, password, cancellationToken), _logger, cancellationToken);
+    }
 
-    public async Task<UserAccount?> AuthenticateAsync(int mid, string password, CancellationToken cancellationToken)
+    private async Task<Result<UserAccount>> AuthenticateCoreAsync(int mid, string password, CancellationToken cancellationToken)
     {
         if (_dbContext is null)
-            return null;
+            return Result.Fail<UserAccount>(new ApplicationError(ApplicationErrorCode.Unavailable, "Sign-in is unavailable."));
 
         UserAccount? account = await _dbContext.UserAccounts
             .Include(item => item.ForumProfile)
@@ -32,7 +39,7 @@ public sealed class UserSignInService
         PasswordVerificationResult result = _passwordVerifier.Verify(account, password);
 
         if (account is null || !account.IsActive || result == PasswordVerificationResult.Failed)
-            return null;
+            return Result.Fail<UserAccount>(new ApplicationError(ApplicationErrorCode.InvalidCredentials, "Invalid credentials."));
 
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
             account.PasswordHash = _passwordHasher.HashPassword(account, password);
@@ -40,17 +47,26 @@ public sealed class UserSignInService
         account.LastLoginAtUtc = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return account;
+        return Result.Ok(account);
     }
 
-    public async Task<UserAccount?> FindActiveAccountAsync(int mid, CancellationToken cancellationToken)
+    public Task<Result<UserAccount>> FindActiveAccountAsync(int mid, CancellationToken cancellationToken)
+    {
+        return PersistenceResult.ExecuteAsync(() => FindActiveAccountCoreAsync(mid, cancellationToken), _logger, cancellationToken);
+    }
+
+    private async Task<Result<UserAccount>> FindActiveAccountCoreAsync(int mid, CancellationToken cancellationToken)
     {
         if (_dbContext is null)
-            return null;
+            return Result.Fail<UserAccount>(new ApplicationError(ApplicationErrorCode.Unavailable, "Account lookup is unavailable."));
 
-        return await _dbContext.UserAccounts
+        UserAccount? account = await _dbContext.UserAccounts
             .AsNoTracking()
             .Include(account => account.ForumProfile)
             .SingleOrDefaultAsync(account => account.Mid == mid && account.IsActive, cancellationToken);
+
+        return account is null
+            ? Result.Fail<UserAccount>(new ApplicationError(ApplicationErrorCode.NotFound, "No active account exists."))
+            : Result.Ok(account);
     }
 }

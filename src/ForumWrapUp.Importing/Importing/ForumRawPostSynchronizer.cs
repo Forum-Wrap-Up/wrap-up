@@ -1,4 +1,5 @@
 using System.Globalization;
+using FluentResults;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities.Raw;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +16,7 @@ public sealed class ForumRawPostSynchronizer
         _dbContext = dbContext;
     }
 
-    public async Task SynchronizeAsync(int mid, ForumPostImportBatch batch, ForumRawReferences references, ForumImportDateRange dateRange, CancellationToken cancellationToken)
+    public async Task<Result> SynchronizeAsync(int mid, ForumPostImportBatch batch, ForumRawReferences references, ForumImportDateRange dateRange, CancellationToken cancellationToken)
     {
         int[] importedPostIds = batch.PostsById.Keys.ToArray();
         Dictionary<int, ForumPost> existingPosts = importedPostIds.Length == 0
@@ -32,7 +33,7 @@ public sealed class ForumRawPostSynchronizer
             existingPosts.TryGetValue(apiPost.Id, out ForumPost? existingPost);
 
             if (existingPost is not null && existingPost.AuthorMid != mid)
-                throw new InvalidDataException("The forum API returned a post already associated with another MID.");
+                return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API returned a post already associated with another MID."));
 
             ForumTopic? topic = apiPost.Topic is null
                 ? null
@@ -76,5 +77,7 @@ public sealed class ForumRawPostSynchronizer
             if (!importedExternalIds.Contains(post.ExternalId))
                 _dbContext.ForumPosts.Remove(post);
         }
+
+        return Result.Ok();
     }
 }

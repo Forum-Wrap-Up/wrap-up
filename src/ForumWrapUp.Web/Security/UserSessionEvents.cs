@@ -1,7 +1,8 @@
-using System.Data.Common;
 using System.Globalization;
 using System.Security.Claims;
+using FluentResults;
 using ForumWrapUp.Data.Entities;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -25,15 +26,15 @@ public sealed class UserSessionEvents : CookieAuthenticationEvents
 
         if (validMid)
         {
-            try
-            {
-                account = await _signInService.FindActiveAccountAsync(mid, context.HttpContext.RequestAborted);
-            }
-            catch (DbException)
+            Result<UserAccount> result = await _signInService.FindActiveAccountAsync(mid, context.HttpContext.RequestAborted);
+            if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.PersistenceFailure))
             {
                 context.RejectPrincipal();
                 return;
             }
+
+            if (result.IsSuccess)
+                account = result.Value;
         }
 
         if (account is null)

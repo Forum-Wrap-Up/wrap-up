@@ -62,7 +62,8 @@ a:hover {
 
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
   border-radius: 2px;
   outline: 3px solid var(--soft-text);
   outline-offset: 4px;
@@ -443,6 +444,72 @@ input:focus-visible {
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
   background: var(--sheet);
+}
+
+.registration-page {
+  max-width: 620px;
+}
+
+.registration-progress {
+  margin: 0 0 1.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--soft-text);
+  font-size: 0.875rem;
+}
+
+.registration-instructions {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.5rem;
+}
+
+.registration-code {
+  margin: 1.5rem 0;
+}
+
+.registration-code textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--soft-text);
+  border-radius: 0;
+  background: var(--deep);
+  color: var(--text);
+  font-family: monospace;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+.registration-copy {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--soft-text);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.registration-copy:hover {
+  background: var(--teal);
+}
+
+.registration-note,
+.registration-expiry {
+  color: var(--soft-text);
+  font-size: 0.875rem;
+}
+
+.registration-note {
+  margin: 1.25rem 0;
+}
+
+.registration-page > a:not(.account-back) {
+  display: block;
 }
 
 .wrap-up-years {

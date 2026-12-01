@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumFree.Net.Models;
 using ForumWrapUp.Data.Entities;
 using ForumWrapUp.Importing.ForumFree;
@@ -17,14 +18,11 @@ public sealed class ForumPostPageImporter
         _forumApiClient = forumApiClient;
         _operationManager = operationManager;
         _maximumPageDelay = options.Value.MaximumPageDelay;
-
-        if (_maximumPageDelay < TimeSpan.Zero)
-            throw new InvalidOperationException("ForumApi:MaximumPageDelay cannot be negative.");
     }
 
     // Scarica le pagine necessarie all'intervallo senza percorrerle tutte: l'API ordina sempre dal più recente
     // al più vecchio, quindi oltre il limite inferiore non possono più esserci post rilevanti.
-    public async Task<ForumPostImportBatch> FetchAsync(ImportOperation operation, ForumImportDateRange dateRange, CancellationToken cancellationToken)
+    public async Task<Result<ForumPostImportBatch>> FetchAsync(ImportOperation operation, ForumImportDateRange dateRange, CancellationToken cancellationToken)
     {
         Dictionary<int, ApiPost> postsInRange = [];
         int pageNumber = 1;
@@ -36,8 +34,15 @@ public sealed class ForumPostPageImporter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            UserPostsResponse response = await _forumApiClient.GetPostsByUserIdAsync(operation.Mid, pageNumber);
-            ValidatePage(response, pageNumber, expectedPages, expectedTotal, apiForumId);
+            Result<UserPostsResponse> result = await _forumApiClient.GetPostsByUserIdAsync(operation.Mid, pageNumber, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (result.IsFailed)
+                return Result.Fail<ForumPostImportBatch>(result.Errors);
+
+            UserPostsResponse response = result.Value;
+            Result validation = ValidatePage(response, pageNumber, expectedPages, expectedTotal, apiForumId);
+            if (validation.IsFailed)
+                return Result.Fail<ForumPostImportBatch>(validation.Errors);
 
             if (expectedPages is null)
             {
@@ -47,7 +52,7 @@ public sealed class ForumPostPageImporter
             }
 
             if (response.Member is not null && response.Member.Id != operation.Mid)
-                throw new InvalidDataException("The forum API returned posts for a different MID.");
+                return Result.Fail<ForumPostImportBatch>(new ImportError(ImportErrorCode.InvalidResponse, "The forum API returned posts for a different MID."));
 
             // La pagina può contenere post fuori intervallo: la data più vecchia serve a capire se le pagine
             // successive sono già oltre il limite inferiore e vanno evitate.
@@ -81,33 +86,35 @@ public sealed class ForumPostPageImporter
         }
 
         if (!apiForumId.HasValue)
-            throw new InvalidDataException("The forum API did not identify the source forum.");
+            return Result.Fail<ForumPostImportBatch>(new ImportError(ImportErrorCode.InvalidResponse, "The forum API did not identify the source forum."));
 
-        return new ForumPostImportBatch(apiForumId.Value, postsInRange);
+        return Result.Ok(new ForumPostImportBatch(apiForumId.Value, postsInRange));
     }
 
-    private static void ValidatePage(UserPostsResponse response, int requestedPage, int? expectedPages, int? expectedTotal, int? apiForumId)
+    private static Result ValidatePage(UserPostsResponse response, int requestedPage, int? expectedPages, int? expectedTotal, int? apiForumId)
     {
         if (response.IdForum <= 0)
-            throw new InvalidDataException("The forum API returned an invalid source forum ID.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API returned an invalid source forum ID."));
 
         if (response.Pages < 0 || response.Total < 0)
-            throw new InvalidDataException("The forum API returned invalid pagination totals.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API returned invalid pagination totals."));
 
         if (response.Pages == 0 && (requestedPage != 1 || response.Total != 0 || response.Posts.Count != 0))
-            throw new InvalidDataException("The forum API returned inconsistent empty pagination metadata.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API returned inconsistent empty pagination metadata."));
 
         if (response.Pages > 0 && response.CurrentPage != requestedPage)
-            throw new InvalidDataException("The forum API returned a page other than the requested page.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API returned a page other than the requested page."));
 
         if (expectedPages.HasValue && response.Pages != expectedPages.Value)
-            throw new InvalidDataException("The number of forum API pages changed during import.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The number of forum API pages changed during import."));
 
         if (expectedTotal.HasValue && response.Total != expectedTotal.Value)
-            throw new InvalidDataException("The forum API result count changed during import.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API result count changed during import."));
 
         if (apiForumId.HasValue && response.IdForum != apiForumId.Value)
-            throw new InvalidDataException("The forum API source changed during import.");
+            return Result.Fail(new ImportError(ImportErrorCode.InvalidResponse, "The forum API source changed during import."));
+
+        return Result.Ok();
     }
 
     private async Task DelayBeforeNextPageAsync(CancellationToken cancellationToken)

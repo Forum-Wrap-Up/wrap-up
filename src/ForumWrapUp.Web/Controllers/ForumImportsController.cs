@@ -1,7 +1,9 @@
+using FluentResults;
 using ForumWrapUp.Data.Entities;
-using ForumWrapUp.Importing;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Models;
 using ForumWrapUp.Web.Security;
+using ForumWrapUp.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,9 +17,9 @@ public sealed class ForumImportsController : ControllerBase
 {
     private const string StatusRouteName = "GetAdminForumImportOperation";
 
-    private readonly IForumDataImportService _importService;
+    private readonly ForumImportApplicationService _importService;
 
-    public ForumImportsController(IForumDataImportService importService)
+    public ForumImportsController(ForumImportApplicationService importService)
     {
         _importService = importService;
     }
@@ -29,27 +31,21 @@ public sealed class ForumImportsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ForumImportOperationResponse>> QueueImport(QueueForumImportRequest request, CancellationToken cancellationToken)
     {
-        ImportOperation operation;
-
-        try
-        {
-            operation = await _importService.QueueUserDataImportAsync(request.Mid, request.FromDate, request.ToDate, cancellationToken);
-        }
-        catch (ArgumentException exception)
+        Result<ImportOperation> result = await _importService.QueueAsync(request.Mid, request.FromDate, request.ToDate, cancellationToken);
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.Validation))
         {
             return BadRequest(new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Invalid import request.",
-                Detail = exception.Message
+                Detail = result.Errors[0].Message
             });
         }
-        catch (KeyNotFoundException)
-        {
+        if (result.IsFailed)
             return NotFound();
-        }
 
-        string statusUrl = Url.RouteUrl(StatusRouteName, new { operationId = operation.Id }) 
+        ImportOperation operation = result.Value;
+        string statusUrl = Url.RouteUrl(StatusRouteName, new { operationId = operation.Id })
             ?? throw new InvalidOperationException("The import status route could not be generated.");
 
         ForumImportOperationResponse response = ForumImportOperationResponse.FromOperation(operation, statusUrl);
@@ -62,13 +58,13 @@ public sealed class ForumImportsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ForumImportOperationResponse>> GetOperation(Guid operationId, CancellationToken cancellationToken)
     {
-        ImportOperation? operation = await _importService.GetOperationAsync(operationId, cancellationToken);
-        if (operation is null)
+        Result<ImportOperation> result = await _importService.FindAsync(operationId, cancellationToken);
+        if (result.IsFailed)
             return NotFound();
 
         string statusUrl = Url.RouteUrl(StatusRouteName, new { operationId })
             ?? throw new InvalidOperationException("The import status route could not be generated.");
 
-        return ForumImportOperationResponse.FromOperation(operation, statusUrl);
+        return ForumImportOperationResponse.FromOperation(result.Value, statusUrl);
     }
 }

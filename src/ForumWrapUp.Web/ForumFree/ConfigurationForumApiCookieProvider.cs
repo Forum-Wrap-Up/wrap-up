@@ -1,27 +1,21 @@
 using ForumWrapUp.Importing.ForumFree;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace ForumWrapUp.Web.ForumFree;
 
 public sealed class ConfigurationForumApiCookieProvider : IForumApiCookieProvider
 {
-    private const string CookieConfigurationKey = "ForumApi:Cookie";
+    private readonly IOptions<ForumApiCookieOptions> _options;
 
-    private readonly IConfiguration _configuration;
-
-    public ConfigurationForumApiCookieProvider(IConfiguration configuration)
+    public ConfigurationForumApiCookieProvider(IOptions<ForumApiCookieOptions> options)
     {
-        _configuration = configuration;
+        _options = options;
     }
 
     public ValueTask<string> GetCookieAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        string? cookie = _configuration[CookieConfigurationKey];
-        if (string.IsNullOrWhiteSpace(cookie))
-            throw new InvalidOperationException($"{CookieConfigurationKey} is not configured. Set it in .NET User Secrets or another secure configuration provider.");
-
-        return ValueTask.FromResult(cookie);
+        return ValueTask.FromResult(_options.Value.Cookie!);
     }
 }

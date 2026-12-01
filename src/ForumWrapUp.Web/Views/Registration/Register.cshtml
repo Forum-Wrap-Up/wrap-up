@@ -1,0 +1,77 @@
+@model RegistrationViewModel
+@{
+    ViewData["Title"] = "Registrati";
+    bool started = Model.VerificationCode is not null;
+    int step = !started ? 1 : Model.Verified ? 3 : 2;
+}
+
+<section class="account-page registration-page" aria-labelledby="registration-title">
+    <h1 class="account-title" id="registration-title">Crea il tuo account</h1>
+    <p class="registration-progress">Passaggio @step di 3</p>
+    <div class="login-errors" asp-validation-summary="All" role="alert"></div>
+
+    @if (!started)
+    {
+        <p>Per iniziare, inserisci il MID del tuo profilo Nill Forum.</p>
+        <form class="login-form" asp-controller="Registration" asp-action="Start" method="post">
+            <div class="form-field">
+                <label asp-for="Mid" for="registration-mid">MID</label>
+                <input asp-for="Mid" id="registration-mid" type="text" inputmode="numeric" autocomplete="username" required aria-describedby="registration-mid-hint registration-mid-error" />
+                <span class="field-hint" id="registration-mid-hint">Lo trovi nell'indirizzo della pagina del tuo profilo, dopo <code>MID=</code>.</span>
+                <span asp-validation-for="Mid" class="field-error" id="registration-mid-error"></span>
+            </div>
+            <button class="action-link login-submit" type="submit">Continua</button>
+        </form>
+        <p class="registration-note">Hai già iniziato? Torna su questa pagina dallo stesso browser per riprendere la registrazione.</p>
+        <a asp-controller="Account" asp-action="Login">Hai già un account? Accedi</a>
+    }
+    else if (!Model.Verified)
+    {
+        <p>Verifica di controllare il profilo con MID <strong>@Model.Mid</strong>.</p>
+        <ol class="registration-instructions">
+            <li>Copia il codice qui sotto.</li>
+            <li>Apri il tuo profilo sul Nill Forum e incollalo nella sezione <strong>Contatti</strong>, poi salva.</li>
+            <li>Torna qui e premi <strong>Verifica profilo</strong>.</li>
+        </ol>
+        <div class="form-field registration-code">
+            <label for="verification-code">Codice di verifica</label>
+            <textarea id="verification-code" rows="2" readonly spellcheck="false">@Model.VerificationCode</textarea>
+            <button class="registration-copy" type="button" data-copy-code hidden>Copia codice</button>
+            <span class="field-hint" role="status" data-copy-status>Puoi anche selezionare e copiare il codice.</span>
+        </div>
+        <p><a href="https://nill.forumcommunity.net/?act=Profile&amp;MID=@Model.Mid&amp;tab=contact" target="_blank" rel="noopener noreferrer">Apri il profilo sul forum (nuova scheda)</a></p>
+        <form asp-controller="Registration" asp-action="Verify" method="post">
+            <button class="action-link login-submit" type="submit">Verifica profilo</button>
+        </form>
+        <p class="registration-note">Non rimuovere il codice prima della verifica. Puoi interrompere e tornare su questa pagina dallo stesso browser entro la scadenza, senza cancellare i cookie.</p>
+    }
+    else
+    {
+        <p>Profilo con MID <strong>@Model.Mid</strong> verificato. Ora scegli una password per questo sito, diversa da quella del forum.</p>
+        <form class="login-form" asp-controller="Registration" asp-action="Complete" method="post">
+            <div class="form-field">
+                <label asp-for="Password" for="registration-password">Password</label>
+                <input asp-for="Password" id="registration-password" autocomplete="new-password" minlength="12" required aria-describedby="registration-password-hint registration-password-error" />
+                <span class="field-hint" id="registration-password-hint">Almeno 12 caratteri.</span>
+                <span asp-validation-for="Password" class="field-error" id="registration-password-error"></span>
+            </div>
+            <div class="form-field">
+                <label asp-for="ConfirmPassword" for="registration-confirm">Conferma password</label>
+                <input asp-for="ConfirmPassword" id="registration-confirm" autocomplete="new-password" minlength="12" required aria-describedby="registration-confirm-error" />
+                <span asp-validation-for="ConfirmPassword" class="field-error" id="registration-confirm-error"></span>
+            </div>
+            <button class="action-link login-submit" type="submit">Crea account</button>
+        </form>
+        <p class="registration-note">Puoi riprendere da qui nello stesso browser entro la scadenza, senza cancellare i cookie. La password non viene salvata prima della creazione dell'account.</p>
+    }
+    @if (started)
+    {
+        <p class="registration-expiry" data-local-time-container hidden>Scadenza: <time datetime="@Model.ExpiresAtUtc!.Value.ToString("O")" data-local-time></time></p>
+        <noscript><p class="registration-expiry">Abilita JavaScript per visualizzare la scadenza nel tuo orario locale.</p></noscript>
+    }
+    <a class="account-back" asp-controller="Home" asp-action="Index">Torna alla homepage</a>
+</section>
+
+@section Scripts {
+    <script src="~/js/registration.js" asp-append-version="true" defer></script>
+}

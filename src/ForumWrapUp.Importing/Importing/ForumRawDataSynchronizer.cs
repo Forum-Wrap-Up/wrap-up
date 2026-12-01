@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities;
 using ForumWrapUp.Data.Entities.Raw;
@@ -19,7 +20,7 @@ public sealed class ForumRawDataSynchronizer
         _postSynchronizer = postSynchronizer;
     }
 
-    public async Task SynchronizeAsync(ImportOperation operation, ForumPostImportBatch batch, ForumImportDateRange dateRange, CancellationToken cancellationToken)
+    public async Task<Result> SynchronizeAsync(ImportOperation operation, ForumPostImportBatch batch, ForumImportDateRange dateRange, CancellationToken cancellationToken)
     {
         await using IDbContextTransaction transaction =
             await _dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -28,7 +29,7 @@ public sealed class ForumRawDataSynchronizer
             .SingleOrDefaultAsync(account => account.Mid == operation.Mid, cancellationToken);
 
         if (user is null)
-            throw new KeyNotFoundException($"No local account exists for MID {operation.Mid}.");
+            return Result.Fail(new ImportError(ImportErrorCode.NotFound, $"No local account exists for MID {operation.Mid}."));
 
         ForumInstance? forum = await _dbContext.ForumInstances
             .SingleOrDefaultAsync(item => item.ApiForumId == batch.ApiForumId, cancellationToken);
@@ -38,7 +39,9 @@ public sealed class ForumRawDataSynchronizer
 
         ForumRawReferences references = await _referenceSynchronizer.SynchronizeAsync(batch.ApiForumId, batch.PostsById, cancellationToken);
 
-        await _postSynchronizer.SynchronizeAsync(operation.Mid, batch, references, dateRange, cancellationToken);
+        Result posts = await _postSynchronizer.SynchronizeAsync(operation.Mid, batch, references, dateRange, cancellationToken);
+        if (posts.IsFailed)
+            return posts;
 
         operation.Status = ImportOperationStatus.Succeeded;
         operation.CompletedAtUtc = DateTime.UtcNow;
@@ -46,5 +49,6 @@ public sealed class ForumRawDataSynchronizer
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        return Result.Ok();
     }
 }

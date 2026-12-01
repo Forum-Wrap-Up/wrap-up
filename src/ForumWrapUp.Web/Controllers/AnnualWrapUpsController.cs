@@ -1,4 +1,6 @@
+using FluentResults;
 using ForumWrapUp.Data.Entities;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Models;
 using ForumWrapUp.Web.Security;
 using ForumWrapUp.Web.Services;
@@ -27,33 +29,25 @@ public sealed class AnnualWrapUpsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AnnualWrapUpGenerationResponse>> Generate(int mid, int year, CancellationToken cancellationToken)
     {
-        if (mid <= 0 || year < 1 || year >= DateOnly.MaxValue.Year)
+        Result<AnnualWrapUp> result = await _generationService.GenerateAsync(mid, year, cancellationToken);
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.Validation))
             return BadRequest(new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Invalid MID or wrap-up year."
             });
 
-        AnnualWrapUp summary;
-        try
-        {
-            summary = await _generationService.GenerateAsync(mid, year, cancellationToken);
-        }
-        catch (KeyNotFoundException)
-        {
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.NotFound))
             return NotFound();
-        }
-        catch (AnnualWrapUpGenerationException exception)
-        {
+        if (result.IsFailed)
             return Conflict(new ProblemDetails
             {
                 Status = StatusCodes.Status409Conflict,
                 Title = "The annual wrap-up cannot be generated.",
-                Detail = exception.Message
+                Detail = result.Errors[0].Message
             });
-        }
 
-        AnnualWrapUpGenerationResponse response = AnnualWrapUpGenerationResponse.FromSummary(summary);
+        AnnualWrapUpGenerationResponse response = AnnualWrapUpGenerationResponse.FromSummary(result.Value);
         return Ok(response);
     }
 }

@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumWrapUp.Data.Entities;
 
 namespace ForumWrapUp.Importing;
@@ -11,17 +12,23 @@ public sealed class ForumDataImportService : IForumDataImportService
         _operationManager = operationManager;
     }
 
-    public async Task<ImportOperation> QueueUserDataImportAsync(int mid, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default)
+    public async Task<Result<ImportOperation>> QueueUserDataImportAsync(int mid, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default)
     {
         if (mid <= 0)
-            throw new ArgumentOutOfRangeException(nameof(mid), "MID must be positive.");
+            return Result.Fail<ImportOperation>(new ImportError(ImportErrorCode.Validation, "MID must be positive."));
 
-        ForumImportDateRange.Create(fromDate, toDate);
+        Result<ForumImportDateRange> dateRange = ForumImportDateRange.Create(fromDate, toDate);
+        if (dateRange.IsFailed)
+            return Result.Fail<ImportOperation>(dateRange.Errors);
+
         return await _operationManager.CreateQueuedAsync(mid, fromDate, toDate, cancellationToken);
     }
 
-    public Task<ImportOperation?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
+    public async Task<Result<ImportOperation>> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
     {
-        return _operationManager.GetOperationAsync(operationId, cancellationToken);
+        ImportOperation? operation = await _operationManager.GetOperationAsync(operationId, cancellationToken);
+        return operation is null
+            ? Result.Fail<ImportOperation>(new ImportError(ImportErrorCode.NotFound, "The import operation does not exist."))
+            : Result.Ok(operation);
     }
 }

@@ -1,4 +1,6 @@
+using FluentResults;
 using ForumWrapUp.Data.Entities;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Models;
 using ForumWrapUp.Web.Security;
 using ForumWrapUp.Web.Services;
@@ -52,25 +54,19 @@ public sealed class UsersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
     {
-        UserAccount? account;
-
-        try
-        {
-            account = await _userAccountService.CreateAsync(request.Mid, request.Password, cancellationToken);
-        }
-        catch (ArgumentException exception)
-        {
+        Result<UserAccount> result = await _userAccountService.CreateAsync(request.Mid, request.Password, cancellationToken);
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.Validation))
             return BadRequest(new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Invalid user data.",
-                Detail = exception.Message
+                Detail = result.Errors[0].Message
             });
-        }
 
-        if (account is null)
+        if (result.IsFailed)
             return Conflict();
 
+        UserAccount account = result.Value;
         UserResponse response = UserResponse.FromAccount(account);
 
         return CreatedAtAction(nameof(GetByMid), new { mid = account.Mid }, response);
@@ -83,23 +79,16 @@ public sealed class UsersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetPassword(int mid, SetUserPasswordRequest request, CancellationToken cancellationToken)
     {
-        UserAccount? account;
-
-        try
-        {
-            account = await _userAccountService.SetPasswordAsync(mid, request.Password, cancellationToken);
-        }
-        catch (ArgumentException exception)
-        {
+        Result<UserAccount> result = await _userAccountService.SetPasswordAsync(mid, request.Password, cancellationToken);
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.Validation))
             return BadRequest(new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Invalid password.",
-                Detail = exception.Message
+                Detail = result.Errors[0].Message
             });
-        }
 
-        if (account is null)
+        if (result.IsFailed)
             return NotFound();
 
         return NoContent();

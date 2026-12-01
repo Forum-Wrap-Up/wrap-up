@@ -8,6 +8,16 @@ Applicazione web ASP.NET Core per la generazione del wrap-up annuale dei post Fo
 - `src/ForumWrapUp.Data`: entità EF Core, `DbContext` e configurazione PostgreSQL.
 - `src/ForumWrapUp.Importing`: integrazione ForumFree.NET e logiche di importazione dei dati raw.
 
+### Contratti applicativi
+
+I controller non interpretano eccezioni HTTP, JSON, EF o di validazione provenienti dai servizi. I fallimenti attesi delle operazioni applicative usano FluentResults e `ApplicationError`, con codici indipendenti da HTTP; i controller li traducono in messaggi, viste e risposte API. Le letture opzionali possono restituire un valore assente.
+
+Anche `ForumWrapUp.Importing` usa FluentResults: il confine di integrazione traduce errori HTTP, timeout e JSON in `ImportError`, senza modificare il wrapper ForumFree.NET. Profili inesistenti, risposte non valide, indisponibilità e validazione degli import hanno codici distinti. `ForumProfileApplicationService` e `ForumImportApplicationService` traducono questi risultati in `ApplicationError`, senza conoscere le eccezioni del trasporto. Il worker persiste come `Failed` gli import che restituiscono un fallimento atteso, registrando solo i codici di errore.
+
+Gli errori di persistenza recuperabili sono tradotti al confine applicativo; il progetto Data non converte indiscriminatamente tutte le eccezioni EF in risultati. La cancellazione della richiesta e gli errori di programmazione non vengono trasformati in fallimenti attesi. Le eccezioni inattese restano alla gestione globale già configurata.
+
+`ForumFreeClient` è registrato come typed HTTP client e iniettato direttamente in `ForumFreeApiClient`. Poiché il wrapper non accetta un `CancellationToken`, la cancellazione interrompe l'attesa della chiamata, ma la richiesta HTTP sottostante può continuare fino al completamento o al timeout. Anche `ForumGuidVerificationService` è un typed client con `HttpClient` iniettato direttamente e la stessa configurazione HTTP; usando le API native di `HttpClient`, mantiene la cancellazione della richiesta sottostante.
+
 Il modello EF è la fonte del modello relazionale. Durante la validazione si modificano solo le entità e la configurazione: non sono presenti migrazioni o snapshot. La prima migrazione sarà generata dopo l'approvazione del modello.
 
 ## Database
@@ -71,7 +81,11 @@ L'anno deve essere configurato, ma può essere disabilitato. Per impostazione pr
 
 Il controllo è regolato da `AnnualWrapUpGeneration:RequireFullYearImportCoverage`: è `true` per impostazione predefinita in `appsettings.json` e `false` in `appsettings.Development.json`. Può essere sovrascritto, ad esempio con la variabile d'ambiente `AnnualWrapUpGeneration__RequireFullYearImportCoverage`. Se disattivato, il riepilogo è calcolato sui post attualmente importati e i giorni senza post presenti nel database risultano a zero, anche se parte dell'anno non è stata importata. Il controllo degli import in coda o in esecuzione rimane attivo.
 
-Configurare `ForumApi:ForumUri` con l'URI assoluto della root del forum e, facoltativamente, `ForumApi:MaximumPageDelay` con un intervallo massimo (formato `TimeSpan`, ad esempio `00:05:00`). Il cookie è letto dal provider `IForumApiCookieProvider` tramite la chiave di configurazione `ForumApi:Cookie`. In sviluppo, WebApplication carica .NET User Secrets quando l'ambiente è `Development`; impostare il valore senza inserirlo nei file versionati:
+Configurare `ForumApi:ForumUri` con l'URI assoluto HTTPS della root del forum e, facoltativamente, `ForumApi:MaximumPageDelay` con un intervallo massimo non negativo (formato `TimeSpan`, ad esempio `00:05:00`). `ForumImport:QueueCheckInterval` deve essere positivo. Il cookie è letto dal provider `IForumApiCookieProvider` tramite la chiave di configurazione `ForumApi:Cookie` e deve essere non vuoto e privo di ritorni a capo.
+
+Le opzioni usano la validazione standard .NET (`OptionsValidationException`), non eccezioni di configurazione personalizzate. Con il database configurato, l'integrazione è necessaria e le opzioni sono validate all'avvio: una configurazione incompleta impedisce di avviare app e worker. Senza database le pagine pubbliche possono avviarsi senza configurazione del forum; la risoluzione DI del typed client richiede comunque opzioni API valide e può sollevare `OptionsValidationException`. Gli errori di validazione del cookie durante una chiamata sono invece tradotti in `Unavailable` dal confine di integrazione.
+
+In sviluppo, WebApplication carica .NET User Secrets quando l'ambiente è `Development`; impostare il valore senza inserirlo nei file versionati:
 
 ```powershell
 dotnet user-secrets set "ForumApi:Cookie" "<cookie value>" --project src\ForumWrapUp.Web\ForumWrapUp.Web.csproj
@@ -102,7 +116,13 @@ Gli account disattivati non sono ammessi a nuove importazioni. `ForumProfile.IsB
 
 ## Accesso degli utenti
 
-Il link **Accedi** apre un dialog nativo con MID e password locale del wrap-up. Senza JavaScript, o accedendo direttamente a una pagina protetta, viene usata `/Account/Login`. L'accesso usa gli account esistenti, creati tramite API amministrativa; l'auto-registrazione non è ancora implementata.
+Il link **Registrati** avvia la registrazione su `/Account/Register`: l'utente inserisce il MID, il sistema controlla che il profilo esista tramite l'API ForumFree, e l'utente copia il GUID nei contatti del profilo forum. Un 404 segnala un MID non trovato; altri errori del forum non vengono interpretati come profilo inesistente. Solo dopo la verifica del GUID si può scegliere una password locale e creare l'account. Il tentativo si riprende dalla stessa pagina e dallo stesso browser grazie a un cookie HttpOnly, SameSite=Strict e Secure in produzione; cancellando i cookie o cambiando browser occorre iniziare un nuovo tentativo. Avviare un nuovo tentativo per lo stesso MID invalida quello precedente. La password non viene conservata nei tentativi incompleti.
+
+La durata dei tentativi è configurabile tramite `Registration:Retention` (default `7.00:00:00`, massimo 365 giorni), ad esempio con la variabile `Registration__Retention`. Un tentativo scaduto non è utilizzabile; il servizio di pulizia rimuove periodicamente quelli scaduti, al massimo circa un'ora dopo la scadenza mentre l'app è in esecuzione. La verifica richiede `ForumApi:ForumUri` e `ForumApi:Cookie` configurati come indicato sopra. Il limite di avvio, verifica e completamento è di 10 richieste al minuto per IP, in memoria nella singola istanza.
+
+Le date e gli orari mostrati nelle pagine, inclusa la scadenza della registrazione, sono convertiti nel fuso locale del browser tramite il formatter condiviso `local-time.js`. I timestamp restano UTC nei dati e negli attributi HTML `datetime`, senza essere mostrati come testo UTC. Senza JavaScript la registrazione resta utilizzabile; un avviso spiega come visualizzare la scadenza esatta nel proprio orario locale.
+
+Il link **Accedi** apre un dialog nativo con MID e password locale del wrap-up. Senza JavaScript, o accedendo direttamente a una pagina protetta, viene usata `/Account/Login`.
 
 La sessione usa un cookie HttpOnly, SameSite=Lax e Secure in produzione, con scadenza assoluta di 15 giorni e senza rinnovo automatico. Gli account disattivati vengono rifiutati anche quando presentano una sessione esistente. Le credenziali errate, i MID sconosciuti e gli account disattivati producono lo stesso errore. Login e logout richiedono un token antiforgery; il logout è solo POST. Il limite è di 10 richieste di login al minuto per indirizzo IP, in memoria nella singola istanza. Dietro un reverse proxy, configurare gli indirizzi inoltrati soltanto per proxy fidati prima di usare l'IP client per il limite.
 
@@ -112,6 +132,7 @@ Dopo l'accesso, la testata mostra nickname (oppure MID), **Il mio wrap-up** ed *
 
 ```powershell
 dotnet test tests\ForumWrapUp.Web.Tests\ForumWrapUp.Web.Tests.csproj
+node --test tests\local-time.test.cjs
 ```
 
 I test HTTP usano un database EF in memoria e account sintetici, senza accedere a PostgreSQL o avviare il worker di importazione.

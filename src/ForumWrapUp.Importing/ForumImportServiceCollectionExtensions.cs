@@ -8,17 +8,26 @@ namespace ForumWrapUp.Importing;
 
 public static class ForumImportServiceCollectionExtensions
 {
-    public static IServiceCollection AddForumWrapUpImporting(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddForumWrapUpImporting(this IServiceCollection services, IConfiguration configuration, bool validateOnStart = false)
     {
-        services.Configure<ForumImportApiOptions>(configuration.GetSection(ForumImportApiOptions.SectionName));
-        services.Configure<ForumImportWorkerOptions>(configuration.GetSection(ForumImportWorkerOptions.SectionName));
+        OptionsBuilder<ForumImportApiOptions> apiOptions = services.AddOptions<ForumImportApiOptions>()
+            .Bind(configuration.GetSection(ForumImportApiOptions.SectionName))
+            .Validate(options => options.ForumUri is { IsAbsoluteUri: true } && options.ForumUri.Scheme == Uri.UriSchemeHttps, "ForumApi:ForumUri must be an absolute HTTPS URI.")
+            .Validate(options => options.MaximumPageDelay >= TimeSpan.Zero, "ForumApi:MaximumPageDelay cannot be negative.");
+        OptionsBuilder<ForumImportWorkerOptions> workerOptions = services.AddOptions<ForumImportWorkerOptions>()
+            .Bind(configuration.GetSection(ForumImportWorkerOptions.SectionName))
+            .Validate(options => options.QueueCheckInterval > TimeSpan.Zero, "ForumImport:QueueCheckInterval must be positive.");
+
+        if (validateOnStart)
+        {
+            apiOptions.ValidateOnStart();
+            workerOptions.ValidateOnStart();
+        }
 
         services.AddTransient<ForumFreeCookieHandler>();
-        services.AddHttpClient<ForumFreeClient>(ConfigureForumApiClient)
-            .AddHttpMessageHandler<ForumFreeCookieHandler>();
-
-        services.AddHttpClient<IForumGuidVerificationService, ForumGuidVerificationService>(ConfigureForumApiClient)
-            .AddHttpMessageHandler<ForumFreeCookieHandler>();
+        services.AddHttpClient<ForumFreeClient>(ForumFreeApiClient.ClientName, ConfigureForumApiClient)
+            .AddHttpMessageHandler<ForumFreeCookieHandler>()
+            .AddTypedClient<IForumGuidVerificationService, ForumGuidVerificationService>();
 
         services.AddScoped<IForumFreeApiClient, ForumFreeApiClient>();
         services.AddScoped<ForumImportOperationManager>();
@@ -37,9 +46,6 @@ public static class ForumImportServiceCollectionExtensions
     private static void ConfigureForumApiClient(IServiceProvider serviceProvider, HttpClient client)
     {
         ForumImportApiOptions options = serviceProvider.GetRequiredService<IOptions<ForumImportApiOptions>>().Value;
-
-        if (options.ForumUri is null || !options.ForumUri.IsAbsoluteUri || options.ForumUri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("ForumApi:ForumUri must be configured as an absolute HTTPS URI.");
 
         client.BaseAddress = options.ForumUri;
     }

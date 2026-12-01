@@ -1,5 +1,7 @@
+using FluentResults;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,10 +36,10 @@ public sealed class WrapUpYearService
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<WrapUpYear> SetEnabledAsync(int year, bool isEnabled, CancellationToken cancellationToken)
+    public async Task<Result<WrapUpYear>> SetEnabledAsync(int year, bool isEnabled, CancellationToken cancellationToken)
     {
         if (year < 1 || year > 9999)
-            throw new ArgumentOutOfRangeException(nameof(year));
+            return Result.Fail<WrapUpYear>(new ApplicationError(ApplicationErrorCode.Validation, "Invalid wrap-up year."));
 
         WrapUpYear? configuredYear = await _database.WrapUpYears
             .SingleOrDefaultAsync(item => item.Year == year, cancellationToken);
@@ -56,6 +58,6 @@ public sealed class WrapUpYearService
             configuredYear.IsEnabled = isEnabled;
 
         await _database.SaveChangesAsync(cancellationToken);
-        return configuredYear;
+        return Result.Ok(configuredYear);
     }
 }

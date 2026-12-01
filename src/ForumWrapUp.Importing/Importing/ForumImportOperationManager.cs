@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumFree.Net.Models;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities;
@@ -17,14 +18,14 @@ public sealed class ForumImportOperationManager
         _logger = logger;
     }
 
-    public async Task<ImportOperation> CreateQueuedAsync(int mid, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
+    public async Task<Result<ImportOperation>> CreateQueuedAsync(int mid, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
     {
         bool userExists = await _dbContext.UserAccounts.AnyAsync(
             account => account.Mid == mid && account.IsActive,
             cancellationToken);
 
         if (!userExists)
-            throw new KeyNotFoundException($"No active local account exists for MID {mid}.");
+            return Result.Fail<ImportOperation>(new ImportError(ImportErrorCode.NotFound, $"No active local account exists for MID {mid}."));
 
         ImportOperation operation = new()
         {
@@ -39,7 +40,7 @@ public sealed class ForumImportOperationManager
         _dbContext.ImportOperations.Add(operation);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return operation;
+        return Result.Ok(operation);
     }
 
     public async Task<ImportOperation?> TryStartNextQueuedAsync(CancellationToken cancellationToken)
@@ -93,7 +94,7 @@ public sealed class ForumImportOperationManager
             .SingleOrDefaultAsync(operation => operation.Id == operationId, cancellationToken);
     }
 
-    public async Task ReportPageFetchedAsync(ImportOperation operation,UserPostsResponse response,CancellationToken cancellationToken)
+    public async Task ReportPageFetchedAsync(ImportOperation operation, UserPostsResponse response, CancellationToken cancellationToken)
     {
         if (operation.PagesFetched == 0)
         {
@@ -122,6 +123,14 @@ public sealed class ForumImportOperationManager
 
         string errorMessage = $"Import failed ({exceptionType}).";
 
+        return MarkTerminalAsync(operationId, ImportOperationStatus.Failed, errorMessage);
+    }
+
+    public Task MarkFailedAsync(Guid operationId, IReadOnlyList<IError> errors)
+    {
+        string codes = string.Join(", ", errors.OfType<ImportError>().Select(error => error.Code));
+        _logger.LogWarning("Import operation {ImportOperationId} could not complete ({ErrorCodes}).", operationId, codes);
+        string errorMessage = $"Import failed ({codes}).";
         return MarkTerminalAsync(operationId, ImportOperationStatus.Failed, errorMessage);
     }
 

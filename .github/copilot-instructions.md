@@ -1,5 +1,20 @@
 # Copilot instructions
 
+## Application boundaries
+
+- Controllers handle HTTP, model binding, presentation, and authentication cookies, not infrastructure errors or business rules.
+- Use FluentResults for expected failures: `ImportError`/`ImportErrorCode` in Importing, `ApplicationError`/`ApplicationErrorCode` in Web. Web adapters map these result contracts, not transport exceptions; do not use technical exceptions as an implicit service contract.
+- Keep Web error contracts in the dedicated `Errors` folder and namespace, not in `Services`.
+- Translate ForumFree HTTP/parsing failures at the integration boundary and persistence failures at the application-service boundary where recovery is supported.
+- Keep error codes independent of HTTP status codes. Controllers map application outcomes to their existing response contracts and localized messages.
+- Propagate request cancellation and unexpected programming errors; do not turn them into ordinary validation or availability results.
+- Validate configuration through standard .NET options validation, with startup validation when the integration is required. Do not introduce custom configuration exceptions or blanket result wrappers in Data.
+
+## Displayed dates
+
+- Keep stored timestamps and application comparisons in UTC. Display timestamps in the user's browser time zone, never in the server's local time zone or as raw UTC text.
+- Use `<time datetime="ISO-8601 timestamp with offset" data-local-time>` and the shared `local-time.js` formatter. Keep the date or its `data-local-time-container` hidden until formatted to avoid flashing UTC values. Do not time-zone-convert calendar-only dates or years.
+
 ## C# style
 
 - Keep exactly one type in each `.cs` file; do not nest DTOs or helper types inside another type.

@@ -1,8 +1,9 @@
-using System.Data.Common;
 using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using FluentResults;
 using ForumWrapUp.Data.Entities;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Models;
 using ForumWrapUp.Web.Security;
 using ForumWrapUp.Web.Services;
@@ -19,14 +20,12 @@ public sealed class AccountController : Controller
 {
     private readonly UserSignInService _signInService;
     private readonly LoginAttemptLimiter _attemptLimiter;
-    private readonly ILogger<AccountController> _logger;
     private readonly LoginFormOptions _loginFormOptions;
 
-    public AccountController(UserSignInService signInService, LoginAttemptLimiter attemptLimiter, ILogger<AccountController> logger, IOptions<LoginFormOptions> loginFormOptions)
+    public AccountController(UserSignInService signInService, LoginAttemptLimiter attemptLimiter, IOptions<LoginFormOptions> loginFormOptions)
     {
         _signInService = signInService;
         _attemptLimiter = attemptLimiter;
-        _logger = logger;
         _loginFormOptions = loginFormOptions.Value;
     }
 
@@ -65,31 +64,26 @@ public sealed class AccountController : Controller
         if (!ModelState.IsValid)
             return LoginFailure(model, StatusCodes.Status400BadRequest);
 
-        if (!_signInService.IsAvailable)
+        Result<UserAccount> result = await _signInService.AuthenticateAsync(mid, model.Password, cancellationToken);
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.Unavailable))
         {
             ModelState.AddModelError(string.Empty, "L'accesso non è disponibile al momento. Riprova più tardi.");
             return LoginFailure(model, StatusCodes.Status503ServiceUnavailable);
         }
 
-        UserAccount? account;
-
-        try
+        if (result.HasError<ApplicationError>(error => error.Code == ApplicationErrorCode.PersistenceFailure))
         {
-            account = await _signInService.AuthenticateAsync(mid, model.Password, cancellationToken);
-        }
-        catch (DbException)
-        {
-            _logger.LogWarning("The account database is unavailable during sign-in.");
             ModelState.AddModelError(string.Empty, "Non riusciamo a completare l'accesso. Riprova tra poco.");
             return LoginFailure(model, StatusCodes.Status503ServiceUnavailable);
         }
 
-        if (account is null)
+        if (result.IsFailed)
         {
             ModelState.AddModelError(string.Empty, "MID o password non corretti. Controlla i dati e riprova.");
             return LoginFailure(model, StatusCodes.Status401Unauthorized);
         }
 
+        UserAccount account = result.Value;
         string identifier = account.Mid.ToString(CultureInfo.InvariantCulture);
         string displayName = string.IsNullOrWhiteSpace(account.ForumProfile.Nickname)
             ? $"MID {identifier}"

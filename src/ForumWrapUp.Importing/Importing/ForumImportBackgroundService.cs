@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumWrapUp.Data.Entities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,9 +20,6 @@ public sealed class ForumImportBackgroundService : BackgroundService
         _logger = logger;
 
         TimeSpan queueCheckInterval = options.Value.QueueCheckInterval;
-        if (queueCheckInterval <= TimeSpan.Zero)
-            throw new InvalidOperationException("ForumImport:QueueCheckInterval must be a positive time span.");
-
         _queueCheckInterval = queueCheckInterval;
     }
 
@@ -52,7 +50,10 @@ public sealed class ForumImportBackgroundService : BackgroundService
                 {
                     // Risolve il processore dopo aver acquisito il job, così anche un errore di risoluzione può marcarlo Failed.
                     ForumImportProcessor processor = scope.ServiceProvider.GetRequiredService<ForumImportProcessor>();
-                    await processor.ProcessAsync(operation, stoppingToken);
+                    Result result = await processor.ProcessAsync(operation, stoppingToken);
+                    if (result.IsFailed)
+                        await operationManager.MarkFailedAsync(operation.Id, result.Errors);
+
                     operationProcessed = true;
                 }
             }

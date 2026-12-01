@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumFree.Net;
 using ForumFree.Net.Models;
 
@@ -5,20 +6,27 @@ namespace ForumWrapUp.Importing.ForumFree;
 
 public sealed class ForumFreeApiClient : IForumFreeApiClient
 {
-    private readonly ForumFreeClient _forumFreeClient;
+    public const string ClientName = "ForumFree";
+    private readonly ForumFreeClient _client;
 
-    public ForumFreeApiClient(ForumFreeClient forumFreeClient)
+    public ForumFreeApiClient(ForumFreeClient client)
     {
-        _forumFreeClient = forumFreeClient;
+        _client = client;
     }
 
-    public Task<ProfileResponse> GetProfileByIdAsync(int userId)
+    public Task<Result<ProfileResponse>> GetProfileByIdAsync(int userId, CancellationToken cancellationToken = default)
     {
-        return _forumFreeClient.GetProfileByIdAsync(userId);
+        if (userId <= 0)
+            return Task.FromResult(Result.Fail<ProfileResponse>(new ImportError(ImportErrorCode.Validation, "MID must be positive.")));
+
+        return ForumApiRequest.ExecuteAsync(() => _client.GetProfileByIdAsync(userId).WaitAsync(cancellationToken), cancellationToken);
     }
 
-    public Task<UserPostsResponse> GetPostsByUserIdAsync(int userId, int page)
+    public Task<Result<UserPostsResponse>> GetPostsByUserIdAsync(int userId, int page, CancellationToken cancellationToken = default)
     {
-        return _forumFreeClient.GetPostsByUserIdAsync(userId, page);
+        if (userId <= 0 || page <= 0)
+            return Task.FromResult(Result.Fail<UserPostsResponse>(new ImportError(ImportErrorCode.Validation, "MID and page must be positive.")));
+
+        return ForumApiRequest.ExecuteAsync(() => _client.GetPostsByUserIdAsync(userId, page).WaitAsync(cancellationToken), cancellationToken);
     }
 }

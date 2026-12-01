@@ -1,3 +1,5 @@
+using FluentResults;
+
 namespace ForumWrapUp.Importing;
 
 public sealed record ForumImportDateRange
@@ -12,13 +14,13 @@ public sealed record ForumImportDateRange
 
     public DateTime ToUtcExclusive { get; }
 
-    public static ForumImportDateRange Create(DateOnly fromDate, DateOnly toDate)
+    public static Result<ForumImportDateRange> Create(DateOnly fromDate, DateOnly toDate)
     {
         if (fromDate > toDate)
-            throw new ArgumentException("The start date must not be after the end date.");
+            return Result.Fail<ForumImportDateRange>(new ImportError(ImportErrorCode.Validation, "The start date must not be after the end date."));
 
         if (toDate == DateOnly.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(toDate), "The end date is out of range.");
+            return Result.Fail<ForumImportDateRange>(new ImportError(ImportErrorCode.Validation, "The end date is out of range."));
 
         DateTime fromLocal = fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
         DateOnly dayAfterToDate = toDate.AddDays(1);
@@ -26,6 +28,6 @@ public sealed record ForumImportDateRange
         DateTime fromUtc = ForumLocalTime.ToUtc(fromLocal);
         DateTime toUtcExclusive = ForumLocalTime.ToUtc(toLocalExclusive);
 
-        return new ForumImportDateRange(fromUtc, toUtcExclusive);
+        return Result.Ok(new ForumImportDateRange(fromUtc, toUtcExclusive));
     }
 }

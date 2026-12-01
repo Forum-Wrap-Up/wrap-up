@@ -1,8 +1,11 @@
+using FluentResults;
 using ForumWrapUp.Importing.ForumFree;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace ForumWrapUp.Web.Tests;
@@ -13,6 +16,7 @@ public sealed class ForumGuidVerificationServiceTests
     public async Task VerifyAsync_WhenGuidIsInProfileContacts_ReturnsTrueAndRequestsContactTab()
     {
         string? requestPathAndQuery = null;
+        string? requestCookie = null;
         string guidText = "e1b45d6c-7b45-4d11-aa52-b0a1cf2d6845";
         string html = $"""
             <dl class="profile-contacts">
@@ -26,20 +30,39 @@ public sealed class ForumGuidVerificationServiceTests
                 .Configure(application => application.Run(async context =>
                 {
                     requestPathAndQuery = $"{context.Request.Path}{context.Request.QueryString}";
+                    requestCookie = context.Request.Headers.Cookie.ToString();
                     context.Response.ContentType = "text/html";
                     await context.Response.WriteAsync(html);
                 })))
             .StartAsync();
 
-        HttpClient httpClient = host.GetTestClient();
-        httpClient.BaseAddress = new Uri("https://nill.forumcommunity.net/");
-        ForumGuidVerificationService service = new(httpClient);
+        using var factory = new LoginWebApplicationFactory();
+        using var configured = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ForumApi:ForumUri"] = "https://forum.invalid/",
+                    ["ForumApi:Cookie"] = "test-cookie"
+                }));
+            builder.ConfigureTestServices(services =>
+                services.AddHttpClient(ForumFreeApiClient.ClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => host.GetTestServer().CreateHandler()));
+        });
+        using IServiceScope scope = configured.Services.CreateScope();
+        IForumGuidVerificationService service = scope.ServiceProvider.GetRequiredService<IForumGuidVerificationService>();
         Guid guid = Guid.Parse(guidText);
 
-        bool isVerified = await service.VerifyAsync(7831486, guid);
+        Result<bool> isVerified = await service.VerifyAsync(7831486, guid);
 
-        Assert.True(isVerified);
+        Assert.True(isVerified.IsSuccess);
+        Assert.True(isVerified.Value);
         Assert.Equal("/?act=Profile&MID=7831486&tab=contact", requestPathAndQuery);
+        Assert.Equal("test-cookie", requestCookie);
+
+        Result<bool> repeated = await service.VerifyAsync(7831486, guid);
+        Assert.True(repeated.IsSuccess);
+        Assert.True(repeated.Value);
     }
 
     [Fact]
@@ -60,12 +83,13 @@ public sealed class ForumGuidVerificationServiceTests
                 })))
             .StartAsync();
 
-        HttpClient httpClient = host.GetTestClient();
-        ForumGuidVerificationService service = new(httpClient);
+        using HttpClient client = host.GetTestClient();
+        ForumGuidVerificationService service = new(client);
         Guid guid = Guid.Parse(guidText);
 
-        bool isVerified = await service.VerifyAsync(7831486, guid);
+        Result<bool> isVerified = await service.VerifyAsync(7831486, guid);
 
-        Assert.False(isVerified);
+        Assert.True(isVerified.IsSuccess);
+        Assert.False(isVerified.Value);
     }
 }

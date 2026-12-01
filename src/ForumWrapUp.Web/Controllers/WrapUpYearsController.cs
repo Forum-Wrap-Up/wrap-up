@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumWrapUp.Data.Entities;
 using ForumWrapUp.Web.Models;
 using ForumWrapUp.Web.Security;
@@ -38,13 +39,6 @@ public sealed class WrapUpYearsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<WrapUpYearResponse>> SetEnabled(int year, UpdateWrapUpYearRequest request, CancellationToken cancellationToken)
     {
-        if (year < 1 || year > 9999)
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "Invalid wrap-up year."
-            });
-
         if (request.IsEnabled is not bool isEnabled)
             return BadRequest(new ProblemDetails
             {
@@ -52,8 +46,15 @@ public sealed class WrapUpYearsController : ControllerBase
                 Title = "The isEnabled field is required."
             });
 
-        WrapUpYear configuredYear = await _wrapUpYearService.SetEnabledAsync(year, isEnabled, cancellationToken);
-        WrapUpYearResponse response = WrapUpYearResponse.FromYear(configuredYear);
+        Result<WrapUpYear> result = await _wrapUpYearService.SetEnabledAsync(year, isEnabled, cancellationToken);
+        if (result.IsFailed)
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = result.Errors[0].Message
+            });
+
+        WrapUpYearResponse response = WrapUpYearResponse.FromYear(result.Value);
 
         return Ok(response);
     }

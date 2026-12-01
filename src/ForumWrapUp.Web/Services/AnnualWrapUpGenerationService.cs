@@ -1,7 +1,9 @@
+using FluentResults;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities;
 using ForumWrapUp.Data.Entities.Raw;
 using ForumWrapUp.Importing;
+using ForumWrapUp.Web.Errors;
 using ForumWrapUp.Web.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -21,21 +23,27 @@ public sealed class AnnualWrapUpGenerationService
         _options = options.Value;
     }
 
-    public async Task<AnnualWrapUp> GenerateAsync(int mid, int year, CancellationToken cancellationToken)
+    public async Task<Result<AnnualWrapUp>> GenerateAsync(int mid, int year, CancellationToken cancellationToken)
     {
-        if (year < 1 || year >= DateOnly.MaxValue.Year)
-            throw new ArgumentOutOfRangeException(nameof(year));
+        if (mid <= 0 || year < 1 || year >= DateOnly.MaxValue.Year)
+            return Result.Fail<AnnualWrapUp>(new ApplicationError(ApplicationErrorCode.Validation, "Invalid MID or wrap-up year."));
 
         bool userExists = await _database.UserAccounts.AnyAsync(account => account.Mid == mid, cancellationToken);
         bool yearExists = await _database.WrapUpYears.AnyAsync(item => item.Year == year, cancellationToken);
         if (!userExists || !yearExists)
-            throw new KeyNotFoundException("The user or wrap-up year does not exist.");
+            return Result.Fail<AnnualWrapUp>(new ApplicationError(ApplicationErrorCode.NotFound, "The user or wrap-up year does not exist."));
 
         DateOnly firstDay = new(year, 1, 1);
         DateOnly lastDay = new(year, 12, 31);
-        await EnsureImportAvailabilityAsync(mid, firstDay, lastDay, cancellationToken);
+        Result availability = await CheckImportAvailabilityAsync(mid, firstDay, lastDay, cancellationToken);
+        if (availability.IsFailed)
+            return Result.Fail<AnnualWrapUp>(availability.Errors);
 
-        ForumImportDateRange dateRange = ForumImportDateRange.Create(firstDay, lastDay);
+        Result<ForumImportDateRange> range = ForumImportDateRange.Create(firstDay, lastDay);
+        if (range.IsFailed)
+            return Result.Fail<AnnualWrapUp>(range.ToApplicationResult().Errors);
+
+        ForumImportDateRange dateRange = range.Value;
         List<ForumPost> posts = await _database.ForumPosts
             .AsNoTracking()
             .Include(post => post.Topic)
@@ -94,10 +102,10 @@ public sealed class AnnualWrapUpGenerationService
         UpdateDailyPostStatistics(summary, year, firstDay, lastDay, dailyPostCounts);
         await _database.SaveChangesAsync(cancellationToken);
 
-        return summary;
+        return Result.Ok(summary);
     }
 
-    private async Task EnsureImportAvailabilityAsync(int mid, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken)
+    private async Task<Result> CheckImportAvailabilityAsync(int mid, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken)
     {
         List<ImportOperation> operations = await _database.ImportOperations
             .AsNoTracking()
@@ -117,10 +125,10 @@ public sealed class AnnualWrapUpGenerationService
             operation.Status == ImportOperationStatus.Running);
 
         if (hasPendingImport)
-            throw new AnnualWrapUpGenerationException("An import for this user and year is still queued or running.");
+            return Result.Fail(new ApplicationError(ApplicationErrorCode.Conflict, "An import for this user and year is still queued or running."));
 
         if (!_options.RequireFullYearImportCoverage)
-            return;
+            return Result.Ok();
 
         DateOnly nextUncoveredDay = firstDay;
         foreach (ImportOperation operation in operations)
@@ -132,12 +140,12 @@ public sealed class AnnualWrapUpGenerationService
                 break;
 
             if (operation.ToDate >= lastDay)
-                return;
+                return Result.Ok();
 
             nextUncoveredDay = operation.ToDate.AddDays(1);
         }
 
-        throw new AnnualWrapUpGenerationException("A successful import covering the entire calendar year is required.");
+        return Result.Fail(new ApplicationError(ApplicationErrorCode.Conflict, "A successful import covering the entire calendar year is required."));
     }
 
     private void UpdateDailyPostStatistics(AnnualWrapUp summary, int year, DateOnly firstDay, DateOnly lastDay, IReadOnlyDictionary<DateOnly, int> postCountsByDay)

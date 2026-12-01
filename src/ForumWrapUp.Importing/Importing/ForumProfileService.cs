@@ -1,3 +1,4 @@
+using FluentResults;
 using ForumFree.Net.Models;
 using ForumWrapUp.Data;
 using ForumWrapUp.Data.Entities.Raw;
@@ -16,9 +17,19 @@ public sealed class ForumProfileService
         _profileImporter = profileImporter;
     }
 
-    public async Task<ForumProfile> AddOrRefreshAsync(int mid, CancellationToken cancellationToken)
+    public async Task<Result<ForumProfile>> AddOrRefreshAsync(int mid, CancellationToken cancellationToken)
     {
-        UserProfile profile = await _profileImporter.GetByMidAsync(mid);
+        Result<UserProfile> profile = await _profileImporter.GetByMidAsync(mid, cancellationToken);
+        if (profile.IsFailed)
+            return Result.Fail<ForumProfile>(profile.Errors);
+
+        ForumProfile saved = await SaveAsync(profile.Value, cancellationToken);
+        return Result.Ok(saved);
+    }
+
+    public async Task<ForumProfile> SaveAsync(UserProfile profile, CancellationToken cancellationToken)
+    {
+        int mid = profile.Id;
         ForumProfile? forumProfile = await _dbContext.ForumProfiles
             .SingleOrDefaultAsync(item => item.Mid == mid, cancellationToken);
 
@@ -40,7 +51,7 @@ public sealed class ForumProfileService
         return forumProfile;
     }
 
-    public async Task<bool> RefreshIfUninitializedAsync(int mid, CancellationToken cancellationToken)
+    public async Task<Result<bool>> RefreshIfUninitializedAsync(int mid, CancellationToken cancellationToken)
     {
         bool profileInitialized = await _dbContext.ForumProfiles
             .AnyAsync(
@@ -48,9 +59,9 @@ public sealed class ForumProfileService
                 cancellationToken);
 
         if (profileInitialized)
-            return false;
+            return Result.Ok(false);
 
-        await AddOrRefreshAsync(mid, cancellationToken);
-        return true;
+        Result<ForumProfile> refreshed = await AddOrRefreshAsync(mid, cancellationToken);
+        return refreshed.IsFailed ? Result.Fail<bool>(refreshed.Errors) : Result.Ok(true);
     }
 }

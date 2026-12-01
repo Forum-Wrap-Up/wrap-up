@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using FluentResults;
 
 namespace ForumWrapUp.Importing.ForumFree;
 
@@ -16,11 +17,16 @@ public sealed class ForumGuidVerificationService : IForumGuidVerificationService
         _httpClient = httpClient;
     }
 
-    public async Task<bool> VerifyAsync(int mid, Guid guid, CancellationToken cancellationToken = default)
+    public Task<Result<bool>> VerifyAsync(int mid, Guid guid, CancellationToken cancellationToken = default)
     {
         if (mid <= 0)
-            throw new ArgumentOutOfRangeException(nameof(mid), "MID must be positive.");
+            return Task.FromResult(Result.Fail<bool>(new ImportError(ImportErrorCode.Validation, "MID must be positive.")));
 
+        return ForumApiRequest.ExecuteAsync(() => ReadContactsAsync(mid, guid, cancellationToken), cancellationToken);
+    }
+
+    private async Task<bool> ReadContactsAsync(int mid, Guid guid, CancellationToken cancellationToken)
+    {
         string requestPath = $"?act=Profile&MID={mid}&tab=contact";
         using HttpResponseMessage response = await _httpClient.GetAsync(requestPath, cancellationToken);
         response.EnsureSuccessStatusCode();
